@@ -89,13 +89,29 @@ Provide only the direct answer to what was asked.
         
         # Get response from Claude
         response = self.client.messages.create(**api_params)
-        
+
         # Handle tool execution if needed
         if response.stop_reason == "tool_use" and tool_manager:
             return self._handle_tool_execution(response, api_params, tool_manager)
-        
-        # Return direct response
-        return response.content[0].text
+
+        # Return direct response - safely extract text from content
+        return self._extract_text_from_content(response.content)
+
+    def _extract_text_from_content(self, content) -> str:
+        """
+        Safely extract text from response content blocks.
+        Handles cases where content is empty or first block isn't TextBlock.
+        """
+        if not content:
+            return "I apologize, but I couldn't generate a response. Please try again."
+
+        # Find the first text block in the content
+        for block in content:
+            if hasattr(block, 'text'):
+                return block.text
+
+        # No text block found - might be only tool_use blocks without tool_manager
+        return "I need to use tools to answer this question, but tool execution is not available."
     
     def _handle_tool_execution(self, initial_response, base_params: Dict[str, Any], tool_manager):
         """
@@ -143,4 +159,4 @@ Provide only the direct answer to what was asked.
         
         # Get final response
         final_response = self.client.messages.create(**final_params)
-        return final_response.content[0].text
+        return self._extract_text_from_content(final_response.content)
