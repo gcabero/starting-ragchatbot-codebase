@@ -13,6 +13,165 @@ from vector_store import SearchResults
 from models import Course, Lesson, CourseChunk
 
 
+# =============================================================================
+# API Test Fixtures
+# =============================================================================
+
+@pytest.fixture
+def mock_rag_system():
+    """Create a mock RAG system for API testing"""
+    mock_system = Mock()
+
+    # Mock session manager
+    mock_system.session_manager = Mock()
+    mock_system.session_manager.create_session.return_value = "test-session-123"
+
+    # Mock query method - returns (answer, sources) tuple
+    mock_system.query.return_value = (
+        "This is a test response about machine learning.",
+        [
+            {"text": "ML Course - Lesson 1", "link": "https://example.com/ml/1"},
+            {"text": "ML Course - Lesson 2", "link": None}
+        ]
+    )
+
+    # Mock course analytics
+    mock_system.get_course_analytics.return_value = {
+        "total_courses": 3,
+        "course_titles": ["Introduction to ML", "Deep Learning Basics", "NLP Fundamentals"]
+    }
+
+    return mock_system
+
+
+@pytest.fixture
+def mock_rag_system_empty():
+    """Create a mock RAG system with no courses"""
+    mock_system = Mock()
+    mock_system.session_manager = Mock()
+    mock_system.session_manager.create_session.return_value = "empty-session-456"
+    mock_system.query.return_value = ("No relevant content found.", [])
+    mock_system.get_course_analytics.return_value = {
+        "total_courses": 0,
+        "course_titles": []
+    }
+    return mock_system
+
+
+@pytest.fixture
+def mock_rag_system_error():
+    """Create a mock RAG system that raises errors"""
+    mock_system = Mock()
+    mock_system.session_manager = Mock()
+    mock_system.query.side_effect = Exception("Database connection failed")
+    mock_system.get_course_analytics.side_effect = Exception("Failed to load analytics")
+    return mock_system
+
+
+def create_test_app(mock_rag_system):
+    """
+    Create a test FastAPI app with API endpoints only (no static file mounting).
+
+    This avoids the issue where the main app.py mounts static files from a path
+    that doesn't exist in the test environment.
+    """
+    from fastapi import FastAPI, HTTPException
+    from pydantic import BaseModel
+    from typing import List, Optional
+
+    app = FastAPI(title="Course Materials RAG System - Test")
+
+    class QueryRequest(BaseModel):
+        query: str
+        session_id: Optional[str] = None
+
+    class SourceItem(BaseModel):
+        text: str
+        link: Optional[str] = None
+
+    class QueryResponse(BaseModel):
+        answer: str
+        sources: List[SourceItem]
+        session_id: str
+
+    class CourseStats(BaseModel):
+        total_courses: int
+        course_titles: List[str]
+
+    @app.post("/api/query", response_model=QueryResponse)
+    async def query_documents(request: QueryRequest):
+        try:
+            session_id = request.session_id
+            if not session_id:
+                session_id = mock_rag_system.session_manager.create_session()
+
+            answer, sources = mock_rag_system.query(request.query, session_id)
+
+            return QueryResponse(
+                answer=answer,
+                sources=sources,
+                session_id=session_id
+            )
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+    @app.get("/api/courses", response_model=CourseStats)
+    async def get_course_stats():
+        try:
+            analytics = mock_rag_system.get_course_analytics()
+            return CourseStats(
+                total_courses=analytics["total_courses"],
+                course_titles=analytics["course_titles"]
+            )
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+    @app.get("/")
+    async def root():
+        return {"message": "Course Materials RAG System API"}
+
+    return app
+
+
+@pytest.fixture
+def test_app(mock_rag_system):
+    """Create a test FastAPI app with mocked RAG system"""
+    return create_test_app(mock_rag_system)
+
+
+@pytest.fixture
+def test_app_empty(mock_rag_system_empty):
+    """Create a test FastAPI app with empty RAG system"""
+    return create_test_app(mock_rag_system_empty)
+
+
+@pytest.fixture
+def test_app_error(mock_rag_system_error):
+    """Create a test FastAPI app with error-throwing RAG system"""
+    return create_test_app(mock_rag_system_error)
+
+
+@pytest.fixture
+def test_client(test_app):
+    """Create a TestClient for the test app"""
+    from fastapi.testclient import TestClient
+    return TestClient(test_app)
+
+
+@pytest.fixture
+def test_client_empty(test_app_empty):
+    """Create a TestClient for the empty test app"""
+    from fastapi.testclient import TestClient
+    return TestClient(test_app_empty)
+
+
+@pytest.fixture
+def test_client_error(test_app_error):
+    """Create a TestClient for the error test app"""
+    from fastapi.testclient import TestClient
+    return TestClient(test_app_error)
+
+
 @pytest.fixture
 def sample_search_results():
     """Create sample SearchResults with documents and metadata"""
