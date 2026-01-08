@@ -1,0 +1,19 @@
+{
+    "name": "course-materials-assistant-frontend",
+    "version": "1.0.0",
+    "description": "Frontend for RAG chatbot system",
+    "private": true,
+    "scripts": {
+        "format": "prettier --write .",
+        "format:check": "prettier --check .",
+        "lint": "eslint .",
+        "lint:fix": "eslint --fix .",
+        "quality": "npm run format:check && npm run lint",
+        "quality:fix": "npm run format && npm run lint:fix"
+    },
+    "devDependencies": {
+        "eslint": "^8.57.0",
+        "eslint-config-prettier": "^9.1.0",
+        "prettier": "^3.2.5"
+    }
+}
